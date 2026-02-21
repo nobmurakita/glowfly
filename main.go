@@ -22,6 +22,12 @@ const (
 	fadeDuration    = 2.0  // フェードアウトの時間（秒）
 	edgeThreshold   = 1.0  // 画面端の判定距離（ピクセル）
 	moveThreshold   = 0.5  // 移動検知の閾値（ピクセル）
+
+	// NSApplication / NSWindow の定数
+	activationPolicyAccessory = 2
+	windowStyleMaskBorderless = 0
+	backingStoreBuffered      = 2
+	screenSaverWindowLevel    = 1000
 )
 
 // --- マーカー状態 ---
@@ -62,24 +68,25 @@ func main() {
 
 	// 1. NSApplication取得・設定
 	app := C.sendMsg(cls("NSApplication"), sel("sharedApplication"))
-	C.sendMsg_long(app, sel("setActivationPolicy:"), 2) // Accessory
+	C.sendMsg_long(app, sel("setActivationPolicy:"), activationPolicyAccessory)
 
 	// 2. ボーダーレス透明ウィンドウ作成
 	win := C.sendMsg(cls("NSWindow"), sel("alloc"))
 	win = C.sendMsg_initWindow(win, sel("initWithContentRect:styleMask:backing:defer:"),
-		0, 0, windowSize, windowSize, 0, 2, C.int(0))
+		0, 0, windowSize, windowSize,
+		windowStyleMaskBorderless, backingStoreBuffered, C.int(0))
 
 	// 3. 透明ウィンドウ設定
 	C.sendMsg_bool(win, sel("setOpaque:"), C.int(0))
 	C.sendMsg_id(win, sel("setBackgroundColor:"),
 		C.sendMsg(cls("NSColor"), sel("clearColor")))
 	C.sendMsg_bool(win, sel("setHasShadow:"), C.int(0))
-	C.sendMsg_long(win, sel("setLevel:"), 1000) // NSScreenSaverWindowLevel
+	C.sendMsg_long(win, sel("setLevel:"), screenSaverWindowLevel)
 	C.sendMsg_bool(win, sel("setIgnoresMouseEvents:"), C.int(1))
 
 	// 4. CircleView作成・設置
 	viewCls := C.createCircleViewClass(1.0, 0.0, 0.0, 0.3)
-	view := C.sendMsg_4f(
+	view := C.sendMsg_rect(
 		C.sendMsg(viewCls, sel("alloc")),
 		sel("initWithFrame:"), 0, 0, windowSize, windowSize)
 	C.sendMsg_id(win, sel("setContentView:"), view)
@@ -103,6 +110,23 @@ func main() {
 	C.sendMsg(app, sel("run"))
 }
 
+// screenRect はスクリーンのフレーム情報
+type screenRect struct {
+	x, y, w, h float64
+}
+
+// getScreens は全スクリーンのフレーム情報を取得する
+func getScreens() []screenRect {
+	count := int(C.getScreenCount())
+	screens := make([]screenRect, count)
+	for i := range screens {
+		var sx, sy, sw, sh C.double
+		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
+		screens[i] = screenRect{float64(sx), float64(sy), float64(sw), float64(sh)}
+	}
+	return screens
+}
+
 // onTimerTick はCのCFRunLoopTimerから毎フレーム呼び出される
 //
 //export onTimerTick
@@ -111,6 +135,9 @@ func onTimerTick() {
 	var mx, my C.double
 	C.getMouseLocation(&mx, &my)
 	x, y := float64(mx), float64(my)
+
+	// スクリーン情報取得（フレームごとに1回）
+	screens := getScreens()
 
 	// 移動判定
 	dx := x - state.prevX
@@ -131,13 +158,13 @@ func onTimerTick() {
 	}
 
 	// モニタ間移動
-	screenIdx := screenIndexForPoint(x, y)
+	screenIdx := screenIndexForPoint(screens, x, y)
 	if screenIdx != state.prevScreenIdx && state.prevScreenIdx != -1 {
 		trigger = true
 	}
 
 	// 画面端接触
-	atEdge := isAtScreenEdge(x, y)
+	atEdge := isAtScreenEdge(screens, x, y)
 	if atEdge && !state.wasAtEdge {
 		trigger = true
 	}
@@ -185,13 +212,9 @@ func onTimerTick() {
 }
 
 // screenIndexForPoint はカーソル座標を含むスクリーンのindexを返す（-1=なし）
-func screenIndexForPoint(x, y float64) int {
-	count := int(C.getScreenCount())
-	for i := 0; i < count; i++ {
-		var sx, sy, sw, sh C.double
-		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
-		fx, fy, fw, fh := float64(sx), float64(sy), float64(sw), float64(sh)
-		if x >= fx && x < fx+fw && y >= fy && y < fy+fh {
+func screenIndexForPoint(screens []screenRect, x, y float64) int {
+	for i, s := range screens {
+		if x >= s.x && x < s.x+s.w && y >= s.y && y < s.y+s.h {
 			return i
 		}
 	}
@@ -199,22 +222,13 @@ func screenIndexForPoint(x, y float64) int {
 }
 
 // isAtScreenEdge はカーソルがいずれかのスクリーンの端にいるか判定する
-func isAtScreenEdge(x, y float64) bool {
-	count := int(C.getScreenCount())
-	for i := 0; i < count; i++ {
-		var sx, sy, sw, sh C.double
-		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
-		left := float64(sx)
-		right := left + float64(sw)
-		bottom := float64(sy)
-		top := bottom + float64(sh)
-
-		if x >= left-edgeThreshold && x <= right+edgeThreshold &&
-			y >= bottom-edgeThreshold && y <= top+edgeThreshold {
-			if x-left < edgeThreshold || right-x < edgeThreshold ||
-				y-bottom < edgeThreshold || top-y < edgeThreshold {
-				return true
-			}
+func isAtScreenEdge(screens []screenRect, x, y float64) bool {
+	for _, s := range screens {
+		left, right := s.x, s.x+s.w
+		bottom, top := s.y, s.y+s.h
+		if x-left < edgeThreshold || right-x < edgeThreshold ||
+			y-bottom < edgeThreshold || top-y < edgeThreshold {
+			return true
 		}
 	}
 	return false
@@ -222,10 +236,14 @@ func isAtScreenEdge(x, y float64) bool {
 
 // cls はObjective-Cクラスを名前から取得する
 func cls(name string) unsafe.Pointer {
-	return unsafe.Pointer(C.objc_getClass(C.CString(name)))
+	cs := C.CString(name)
+	defer C.free(unsafe.Pointer(cs))
+	return unsafe.Pointer(C.objc_getClass(cs))
 }
 
 // sel はセレクタを名前から取得する
 func sel(name string) C.SEL {
-	return C.sel_registerName(C.CString(name))
+	cs := C.CString(name)
+	defer C.free(unsafe.Pointer(cs))
+	return C.sel_registerName(cs)
 }

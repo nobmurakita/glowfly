@@ -1,6 +1,11 @@
 #include "bridge.h"
 #include <CoreFoundation/CoreFoundation.h>
 
+// 構造体戻り値を objc_msgSend で直接受け取る箇所があるため arm64 専用
+#if !defined(__aarch64__)
+#error "This code requires arm64. x86_64 needs objc_msgSend_stret for struct returns."
+#endif
+
 // --- objc_msgSend ラッパー ---
 
 void* sendMsg(void* self, SEL sel) {
@@ -28,7 +33,7 @@ void sendMsg_point(void* self, SEL sel, double x, double y) {
     ((void (*)(void*, SEL, CGPoint))objc_msgSend)(self, sel, pt);
 }
 
-void* sendMsg_4f(void* self, SEL sel, double a, double b, double c, double d) {
+void* sendMsg_rect(void* self, SEL sel, double a, double b, double c, double d) {
     return ((void* (*)(void*, SEL, double, double, double, double))objc_msgSend)(
         self, sel, a, b, c, d);
 }
@@ -45,9 +50,6 @@ void* sendMsg_initWindow(void* self, SEL sel,
 
 // NSEvent.mouseLocation → (x, y) に分解
 void getMouseLocation(double* x, double* y) {
-    // NSEvent.mouseLocationはNSPointを返す構造体戻り値
-    // x86_64ではobjc_msgSend_stretが必要だが、arm64では不要
-    // arm64専用: NSPointは16バイトでレジスタに収まるためobjc_msgSendで返せる
     Class eventClass = objc_getClass("NSEvent");
     SEL mouseLocSel = sel_registerName("mouseLocation");
     CGPoint pt = ((CGPoint (*)(void*, SEL))objc_msgSend)((void*)eventClass, mouseLocSel);
@@ -83,6 +85,7 @@ static void drawRectIMP(void* self, SEL sel, CGRect dirtyRect) {
 }
 
 // drawRect:をオーバーライドしたNSViewサブクラスを動的に作成
+// 注意: 色はグローバル変数で保持するため、一度だけ呼び出すこと
 void* createCircleViewClass(double r, double g, double b, double a) {
     g_circle_r = r;
     g_circle_g = g;
