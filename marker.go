@@ -7,14 +7,19 @@ import "C"
 
 import "unsafe"
 
+const (
+	edgeThreshold = 1.0 // 画面端の判定距離（ピクセル）
+	moveThreshold = 0.5 // 移動検知の閾値（ピクセル）
+)
+
 type marker struct {
 	window   unsafe.Pointer
 	size     float64
 	interval float64
 	// 設定
-	idleThreshold   float64
-	displayDuration float64
-	fadeDuration    float64
+	idle  float64
+	delay float64
+	fade  float64
 	// 状態追跡
 	prevX, prevY  float64
 	idleTime      float64
@@ -47,7 +52,7 @@ func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
 	trigger := false
 
 	// 長時間アイドル後の移動
-	if moved && m.idleTime >= m.idleThreshold {
+	if moved && m.idleTime >= m.idle {
 		trigger = true
 	}
 	if moved {
@@ -84,8 +89,8 @@ func (m *marker) updateDisplay(trigger bool) {
 			C.showWindow(m.window)
 		}
 		C.setWindowAlpha(m.window, 1.0)
-		m.displayTimeLeft = m.displayDuration
-		m.fadeTimeLeft = m.fadeDuration
+		m.displayTimeLeft = m.delay
+		m.fadeTimeLeft = m.fade
 	}
 
 	if m.shown {
@@ -93,7 +98,7 @@ func (m *marker) updateDisplay(trigger bool) {
 			m.displayTimeLeft -= m.interval
 		} else if m.fadeTimeLeft > 0 {
 			m.fadeTimeLeft -= m.interval
-			alpha := m.fadeTimeLeft / m.fadeDuration
+			alpha := m.fadeTimeLeft / m.fade
 			if alpha < 0 {
 				alpha = 0
 			}

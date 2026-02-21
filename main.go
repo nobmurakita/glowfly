@@ -16,12 +16,7 @@ import (
 	flag "github.com/spf13/pflag"
 )
 
-const (
-	timerInterval = 1.0 / 60.0
-
-	edgeThreshold = 1.0 // 画面端の判定距離（ピクセル）
-	moveThreshold = 0.5 // 移動検知の閾値（ピクセル）
-)
+const interval = 1.0 / 60.0
 
 var m marker
 
@@ -51,16 +46,16 @@ func main() {
 	win := C.createOverlayWindow(C.double(*size), C.double(r), C.double(g), C.double(b), C.double(a))
 
 	m = marker{
-		window:          unsafe.Pointer(win),
-		size:            *size,
-		interval:        timerInterval,
-		idleThreshold:   *idle,
-		displayDuration: *delay,
-		fadeDuration:    *fade,
-		prevScreenIdx:   -1,
+		window:        unsafe.Pointer(win),
+		size:          *size,
+		interval:      interval,
+		idle:          *idle,
+		delay:         *delay,
+		fade:          *fade,
+		prevScreenIdx: -1,
 	}
 
-	C.startTimer(C.double(timerInterval))
+	C.startTimer(C.double(interval))
 	C.runApp(app)
 }
 
