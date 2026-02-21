@@ -112,39 +112,44 @@ func main() {
 
 // screenRect はスクリーンのフレーム情報
 type screenRect struct {
-	x, y, w, h float64
+	originX, originY float64
+	width, height    float64
 }
 
-// getScreens は全スクリーンのフレーム情報を取得する
+// getScreens は全スクリーンのフレーム情報を取得する（バッファを再利用）
+var screensBuf []screenRect
+
 func getScreens() []screenRect {
 	count := int(C.getScreenCount())
-	screens := make([]screenRect, count)
-	for i := range screens {
+	if cap(screensBuf) < count {
+		screensBuf = make([]screenRect, count)
+	}
+	screensBuf = screensBuf[:count]
+	for i := range screensBuf {
 		var sx, sy, sw, sh C.double
 		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
-		screens[i] = screenRect{float64(sx), float64(sy), float64(sw), float64(sh)}
+		screensBuf[i] = screenRect{
+			originX: float64(sx), originY: float64(sy),
+			width: float64(sw), height: float64(sh),
+		}
 	}
-	return screens
+	return screensBuf
 }
 
 // onTimerTick はCのCFRunLoopTimerから毎フレーム呼び出される
 //
 //export onTimerTick
 func onTimerTick() {
-	// マウス位置取得
+	// --- 入力取得 ---
 	var mx, my C.double
 	C.getMouseLocation(&mx, &my)
 	x, y := float64(mx), float64(my)
-
-	// スクリーン情報取得（フレームごとに1回）
 	screens := getScreens()
 
-	// 移動判定
+	// --- トリガー判定 ---
 	dx := x - state.prevX
 	dy := y - state.prevY
 	moved := dx*dx+dy*dy > moveThreshold*moveThreshold
-
-	// トリガー判定
 	trigger := false
 
 	// 長時間アイドル後の移動
@@ -169,7 +174,7 @@ func onTimerTick() {
 		trigger = true
 	}
 
-	// トリガー発火時: 表示開始
+	// --- 表示制御 ---
 	if trigger {
 		if !state.shown {
 			state.shown = true
@@ -180,7 +185,7 @@ func onTimerTick() {
 		state.fadeTimeLeft = fadeDuration
 	}
 
-	// 表示制御
+	// フェードアウト制御
 	if state.shown {
 		if state.displayTimeLeft > 0 {
 			state.displayTimeLeft -= state.interval
@@ -197,14 +202,13 @@ func onTimerTick() {
 		}
 	}
 
-	// ウィンドウ位置更新（表示中のみ）
+	// --- ウィンドウ更新・状態保存 ---
 	if state.shown {
 		half := state.size / 2
 		C.sendMsg_point(state.window, selSetFrameOrigin,
 			C.double(x-half), C.double(y-half))
 	}
 
-	// 状態保存
 	state.prevX = x
 	state.prevY = y
 	state.prevScreenIdx = screenIdx
@@ -214,7 +218,8 @@ func onTimerTick() {
 // screenIndexForPoint はカーソル座標を含むスクリーンのindexを返す（-1=なし）
 func screenIndexForPoint(screens []screenRect, x, y float64) int {
 	for i, s := range screens {
-		if x >= s.x && x < s.x+s.w && y >= s.y && y < s.y+s.h {
+		if x >= s.originX && x < s.originX+s.width &&
+			y >= s.originY && y < s.originY+s.height {
 			return i
 		}
 	}
@@ -224,8 +229,13 @@ func screenIndexForPoint(screens []screenRect, x, y float64) int {
 // isAtScreenEdge はカーソルがいずれかのスクリーンの端にいるか判定する
 func isAtScreenEdge(screens []screenRect, x, y float64) bool {
 	for _, s := range screens {
-		left, right := s.x, s.x+s.w
-		bottom, top := s.y, s.y+s.h
+		left, right := s.originX, s.originX+s.width
+		bottom, top := s.originY, s.originY+s.height
+		// このスクリーンの近傍にいなければスキップ
+		if x < left-edgeThreshold || x > right+edgeThreshold ||
+			y < bottom-edgeThreshold || y > top+edgeThreshold {
+			continue
+		}
 		if x-left < edgeThreshold || right-x < edgeThreshold ||
 			y-bottom < edgeThreshold || top-y < edgeThreshold {
 			return true

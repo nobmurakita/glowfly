@@ -13,7 +13,7 @@ void  sendMsg_bool(void* self, SEL sel, int b);
 void  sendMsg_long(void* self, SEL sel, long v);
 void  sendMsg_double(void* self, SEL sel, double val);
 void  sendMsg_point(void* self, SEL sel, double x, double y);
-void* sendMsg_rect(void* self, SEL sel, double a, double b, double c, double d);
+void* sendMsg_rect(void* self, SEL sel, double x, double y, double w, double h);
 void* sendMsg_initWindow(void* self, SEL sel,
                          double x, double y, double w, double h,
                          unsigned long style, unsigned long backing, int defer_flag);

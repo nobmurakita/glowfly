@@ -33,9 +33,9 @@ void sendMsg_point(void* self, SEL sel, double x, double y) {
     ((void (*)(void*, SEL, CGPoint))objc_msgSend)(self, sel, pt);
 }
 
-void* sendMsg_rect(void* self, SEL sel, double a, double b, double c, double d) {
-    return ((void* (*)(void*, SEL, double, double, double, double))objc_msgSend)(
-        self, sel, a, b, c, d);
+void* sendMsg_rect(void* self, SEL sel, double x, double y, double w, double h) {
+    CGRect rect = {{x, y}, {w, h}};
+    return ((void* (*)(void*, SEL, CGRect))objc_msgSend)(self, sel, rect);
 }
 
 void* sendMsg_initWindow(void* self, SEL sel,
@@ -145,4 +145,5 @@ void startTimer(double interval) {
         timerCallback,
         &ctx);
     CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+    CFRelease(timer);
 }
