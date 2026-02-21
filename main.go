@@ -50,13 +50,9 @@ func main() {
 		sel("initWithFrame:"), 0, 0, windowSize, windowSize)
 	C.sendMsg_id(win, sel("setContentView:"), view)
 
-	// 5. 初期位置設定・表示
-	var mx, my C.double
-	C.getMouseLocation(&mx, &my)
-	C.sendMsg_point(win, sel("setFrameOrigin:"),
-		C.double(float64(mx)-windowSize/2),
-		C.double(float64(my)-windowSize/2))
-	C.sendMsg_id(win, sel("makeKeyAndOrderFront:"), nil)
+	// 5. ウィンドウをウィンドウサーバーに登録し、非表示で開始
+	C.sendMsg_id(win, sel("orderFront:"), nil)
+	C.sendMsg_id(win, sel("orderOut:"), nil)
 
 	// 6. マウス追従タイマー開始
 	C.startMouseTimer(win, windowSize, 1.0/60.0)

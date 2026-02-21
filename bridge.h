@@ -11,6 +11,7 @@ void* sendMsg(void* self, SEL sel);
 void  sendMsg_id(void* self, SEL sel, void* arg);
 void  sendMsg_bool(void* self, SEL sel, int b);
 void  sendMsg_long(void* self, SEL sel, long v);
+void  sendMsg_double(void* self, SEL sel, double val);
 void  sendMsg_point(void* self, SEL sel, double x, double y);
 void* sendMsg_4f(void* self, SEL sel, double a, double b, double c, double d);
 void* sendMsg_initWindow(void* self, SEL sel,

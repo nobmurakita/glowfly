@@ -19,6 +19,10 @@ void sendMsg_long(void* self, SEL sel, long v) {
     ((void (*)(void*, SEL, long))objc_msgSend)(self, sel, v);
 }
 
+void sendMsg_double(void* self, SEL sel, double val) {
+    ((void (*)(void*, SEL, double))objc_msgSend)(self, sel, val);
+}
+
 void sendMsg_point(void* self, SEL sel, double x, double y) {
     CGPoint pt = {x, y};
     ((void (*)(void*, SEL, CGPoint))objc_msgSend)(self, sel, pt);
@@ -94,27 +98,178 @@ void* createCircleViewClass(double r, double g, double b, double a) {
     return (void*)circleView;
 }
 
-// タイマーコールバック -- マウス位置取得→ウィンドウ移動
+// --- 定数 ---
+
+#define IDLE_THRESHOLD  60.0  // アイドル判定の閾値（秒）
+#define DISPLAY_DURATION 5.0  // フル表示の維持時間（秒）
+#define FADE_DURATION    2.0  // フェードアウトの時間（秒）
+#define EDGE_THRESHOLD   1.0  // 画面端の判定距離（ピクセル）
+#define MOVE_THRESHOLD   0.5  // 移動検知の閾値（ピクセル）
+
+// --- タイマーコンテキスト ---
+
 typedef struct {
     void* window;
     double size;
+    double interval;
+    // 状態追跡
+    double prevX, prevY;    // 前フレームのカーソル位置
+    double idleTime;        // カーソル停止時間（秒）
+    int prevScreenIdx;      // 前フレームのスクリーンindex（-1=未初期化）
+    int wasAtEdge;          // 前フレームで画面端だったか
+    // 表示制御
+    int shown;              // ウィンドウが表示中か
+    double displayTimeLeft; // フル表示の残り時間
+    double fadeTimeLeft;    // フェードの残り時間
 } TimerContext;
 
 static TimerContext g_timerCtx;
 
+// カーソル座標を含むスクリーンのindexを返す（-1=なし）
+static int getScreenIndexForPoint(double x, double y) {
+    Class screenClass = objc_getClass("NSScreen");
+    void* screens = ((void* (*)(void*, SEL))objc_msgSend)(
+        (void*)screenClass, sel_registerName("screens"));
+    long count = (long)((void* (*)(void*, SEL))objc_msgSend)(
+        screens, sel_registerName("count"));
+
+    CGPoint pt = {x, y};
+    for (long i = 0; i < count; i++) {
+        void* screen = ((void* (*)(void*, SEL, long))objc_msgSend)(
+            screens, sel_registerName("objectAtIndex:"), i);
+        CGRect frame = ((CGRect (*)(void*, SEL))objc_msgSend)(
+            screen, sel_registerName("frame"));
+        if (CGRectContainsPoint(frame, pt)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+// カーソルがいずれかのスクリーンの端にいるか判定
+static int isAtScreenEdge(double x, double y) {
+    Class screenClass = objc_getClass("NSScreen");
+    void* screens = ((void* (*)(void*, SEL))objc_msgSend)(
+        (void*)screenClass, sel_registerName("screens"));
+    long count = (long)((void* (*)(void*, SEL))objc_msgSend)(
+        screens, sel_registerName("count"));
+
+    for (long i = 0; i < count; i++) {
+        void* screen = ((void* (*)(void*, SEL, long))objc_msgSend)(
+            screens, sel_registerName("objectAtIndex:"), i);
+        CGRect frame = ((CGRect (*)(void*, SEL))objc_msgSend)(
+            screen, sel_registerName("frame"));
+
+        double left   = CGRectGetMinX(frame);
+        double right  = CGRectGetMaxX(frame);
+        double bottom = CGRectGetMinY(frame);
+        double top    = CGRectGetMaxY(frame);
+
+        // スクリーン内またはごく近くにいるか
+        if (x >= left - EDGE_THRESHOLD && x <= right + EDGE_THRESHOLD &&
+            y >= bottom - EDGE_THRESHOLD && y <= top + EDGE_THRESHOLD) {
+            if (x - left < EDGE_THRESHOLD || right - x < EDGE_THRESHOLD ||
+                y - bottom < EDGE_THRESHOLD || top - y < EDGE_THRESHOLD) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void timerCallback(CFRunLoopTimerRef timer, void* info) {
     (void)timer;
     TimerContext* ctx = (TimerContext*)info;
+
+    // 1. マウス位置取得
     double mx, my;
     getMouseLocation(&mx, &my);
-    double half = ctx->size / 2.0;
-    sendMsg_point(ctx->window, sel_registerName("setFrameOrigin:"), mx - half, my - half);
+
+    // 2. 移動判定
+    double dx = mx - ctx->prevX;
+    double dy = my - ctx->prevY;
+    int moved = (dx * dx + dy * dy) > (MOVE_THRESHOLD * MOVE_THRESHOLD);
+
+    // 3. トリガー判定
+    int trigger = 0;
+
+    // 3a. 長時間アイドル後の移動
+    if (moved && ctx->idleTime >= IDLE_THRESHOLD) {
+        trigger = 1;
+    }
+
+    // 3b. アイドル時間更新
+    if (moved) {
+        ctx->idleTime = 0.0;
+    } else {
+        ctx->idleTime += ctx->interval;
+    }
+
+    // 3c. モニタ間移動
+    int screenIdx = getScreenIndexForPoint(mx, my);
+    if (screenIdx != ctx->prevScreenIdx && ctx->prevScreenIdx != -1) {
+        trigger = 1;
+    }
+
+    // 3d. 画面端接触
+    int atEdge = isAtScreenEdge(mx, my);
+    if (atEdge && !ctx->wasAtEdge) {
+        trigger = 1;
+    }
+
+    // 4. トリガー発火時: 表示開始
+    if (trigger) {
+        if (!ctx->shown) {
+            ctx->shown = 1;
+            sendMsg_id(ctx->window, sel_registerName("orderFront:"), NULL);
+        }
+        sendMsg_double(ctx->window, sel_registerName("setAlphaValue:"), 1.0);
+        ctx->displayTimeLeft = DISPLAY_DURATION;
+        ctx->fadeTimeLeft = FADE_DURATION;
+    }
+
+    // 5. 表示制御
+    if (ctx->shown) {
+        if (ctx->displayTimeLeft > 0) {
+            ctx->displayTimeLeft -= ctx->interval;
+        } else if (ctx->fadeTimeLeft > 0) {
+            ctx->fadeTimeLeft -= ctx->interval;
+            double alpha = ctx->fadeTimeLeft / FADE_DURATION;
+            if (alpha < 0.0) alpha = 0.0;
+            sendMsg_double(ctx->window, sel_registerName("setAlphaValue:"), alpha);
+        } else {
+            ctx->shown = 0;
+            sendMsg_id(ctx->window, sel_registerName("orderOut:"), NULL);
+        }
+    }
+
+    // 6. ウィンドウ位置更新（表示中のみ）
+    if (ctx->shown) {
+        double half = ctx->size / 2.0;
+        sendMsg_point(ctx->window, sel_registerName("setFrameOrigin:"), mx - half, my - half);
+    }
+
+    // 7. 状態保存
+    ctx->prevX = mx;
+    ctx->prevY = my;
+    ctx->prevScreenIdx = screenIdx;
+    ctx->wasAtEdge = atEdge;
 }
 
 // CFRunLoopTimerを作成してマウス追従を開始
 void startMouseTimer(void* window, double size, double interval) {
     g_timerCtx.window = window;
     g_timerCtx.size = size;
+    g_timerCtx.interval = interval;
+    // 状態の初期化
+    g_timerCtx.prevX = 0.0;
+    g_timerCtx.prevY = 0.0;
+    g_timerCtx.idleTime = 0.0;
+    g_timerCtx.prevScreenIdx = -1;
+    g_timerCtx.wasAtEdge = 0;
+    g_timerCtx.shown = 0;
+    g_timerCtx.displayTimeLeft = 0.0;
+    g_timerCtx.fadeTimeLeft = 0.0;
 
     CFRunLoopTimerContext ctx = {0, &g_timerCtx, NULL, NULL, NULL};
     CFRunLoopTimerRef timer = CFRunLoopTimerCreate(
