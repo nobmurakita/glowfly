@@ -11,6 +11,10 @@ type marker struct {
 	window   unsafe.Pointer
 	size     float64
 	interval float64
+	// 設定
+	idleThreshold   float64
+	displayDuration float64
+	fadeDuration    float64
 	// 状態追跡
 	prevX, prevY  float64
 	idleTime      float64
@@ -43,7 +47,7 @@ func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
 	trigger := false
 
 	// 長時間アイドル後の移動
-	if moved && m.idleTime >= idleThreshold {
+	if moved && m.idleTime >= m.idleThreshold {
 		trigger = true
 	}
 	if moved {
@@ -80,8 +84,8 @@ func (m *marker) updateDisplay(trigger bool) {
 			C.showWindow(m.window)
 		}
 		C.setWindowAlpha(m.window, 1.0)
-		m.displayTimeLeft = displayDuration
-		m.fadeTimeLeft = fadeDuration
+		m.displayTimeLeft = m.displayDuration
+		m.fadeTimeLeft = m.fadeDuration
 	}
 
 	if m.shown {
@@ -89,7 +93,7 @@ func (m *marker) updateDisplay(trigger bool) {
 			m.displayTimeLeft -= m.interval
 		} else if m.fadeTimeLeft > 0 {
 			m.fadeTimeLeft -= m.interval
-			alpha := m.fadeTimeLeft / fadeDuration
+			alpha := m.fadeTimeLeft / m.fadeDuration
 			if alpha < 0 {
 				alpha = 0
 			}
