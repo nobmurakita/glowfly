@@ -11,20 +11,54 @@ import (
 	"unsafe"
 )
 
-const windowSize = 50.0
+// --- 定数 ---
 
-// cls はObjective-Cクラスを名前から取得する
-func cls(name string) unsafe.Pointer {
-	return unsafe.Pointer(C.objc_getClass(C.CString(name)))
+const (
+	windowSize    = 50.0
+	timerInterval = 1.0 / 60.0
+
+	idleThreshold   = 60.0 // アイドル判定の閾値（秒）
+	displayDuration = 5.0  // フル表示の維持時間（秒）
+	fadeDuration    = 2.0  // フェードアウトの時間（秒）
+	edgeThreshold   = 1.0  // 画面端の判定距離（ピクセル）
+	moveThreshold   = 0.5  // 移動検知の閾値（ピクセル）
+)
+
+// --- マーカー状態 ---
+
+type markerState struct {
+	window   unsafe.Pointer
+	size     float64
+	interval float64
+	// 状態追跡
+	prevX, prevY  float64
+	idleTime      float64
+	prevScreenIdx int
+	wasAtEdge     bool
+	// 表示制御
+	shown           bool
+	displayTimeLeft float64
+	fadeTimeLeft    float64
 }
 
-// sel はセレクタを名前から取得する
-func sel(name string) C.SEL {
-	return C.sel_registerName(C.CString(name))
-}
+var state markerState
+
+// タイマーコールバックで使用するキャッシュ済みセレクタ
+var (
+	selOrderFront     C.SEL
+	selOrderOut       C.SEL
+	selSetAlphaValue  C.SEL
+	selSetFrameOrigin C.SEL
+)
 
 func main() {
 	runtime.LockOSThread()
+
+	// セレクタのキャッシュ（60fpsコールバックでのCString生成を避ける）
+	selOrderFront = sel("orderFront:")
+	selOrderOut = sel("orderOut:")
+	selSetAlphaValue = sel("setAlphaValue:")
+	selSetFrameOrigin = sel("setFrameOrigin:")
 
 	// 1. NSApplication取得・設定
 	app := C.sendMsg(cls("NSApplication"), sel("sharedApplication"))
@@ -54,9 +88,144 @@ func main() {
 	C.sendMsg_id(win, sel("orderFront:"), nil)
 	C.sendMsg_id(win, sel("orderOut:"), nil)
 
-	// 6. マウス追従タイマー開始
-	C.startMouseTimer(win, windowSize, 1.0/60.0)
+	// 6. マーカー状態の初期化
+	state = markerState{
+		window:        unsafe.Pointer(win),
+		size:          windowSize,
+		interval:      timerInterval,
+		prevScreenIdx: -1,
+	}
 
-	// 7. イベントループ開始（ブロッキング）
+	// 7. タイマー開始
+	C.startTimer(C.double(timerInterval))
+
+	// 8. イベントループ開始（ブロッキング）
 	C.sendMsg(app, sel("run"))
+}
+
+// onTimerTick はCのCFRunLoopTimerから毎フレーム呼び出される
+//
+//export onTimerTick
+func onTimerTick() {
+	// マウス位置取得
+	var mx, my C.double
+	C.getMouseLocation(&mx, &my)
+	x, y := float64(mx), float64(my)
+
+	// 移動判定
+	dx := x - state.prevX
+	dy := y - state.prevY
+	moved := dx*dx+dy*dy > moveThreshold*moveThreshold
+
+	// トリガー判定
+	trigger := false
+
+	// 長時間アイドル後の移動
+	if moved && state.idleTime >= idleThreshold {
+		trigger = true
+	}
+	if moved {
+		state.idleTime = 0
+	} else {
+		state.idleTime += state.interval
+	}
+
+	// モニタ間移動
+	screenIdx := screenIndexForPoint(x, y)
+	if screenIdx != state.prevScreenIdx && state.prevScreenIdx != -1 {
+		trigger = true
+	}
+
+	// 画面端接触
+	atEdge := isAtScreenEdge(x, y)
+	if atEdge && !state.wasAtEdge {
+		trigger = true
+	}
+
+	// トリガー発火時: 表示開始
+	if trigger {
+		if !state.shown {
+			state.shown = true
+			C.sendMsg_id(state.window, selOrderFront, nil)
+		}
+		C.sendMsg_double(state.window, selSetAlphaValue, C.double(1.0))
+		state.displayTimeLeft = displayDuration
+		state.fadeTimeLeft = fadeDuration
+	}
+
+	// 表示制御
+	if state.shown {
+		if state.displayTimeLeft > 0 {
+			state.displayTimeLeft -= state.interval
+		} else if state.fadeTimeLeft > 0 {
+			state.fadeTimeLeft -= state.interval
+			alpha := state.fadeTimeLeft / fadeDuration
+			if alpha < 0 {
+				alpha = 0
+			}
+			C.sendMsg_double(state.window, selSetAlphaValue, C.double(alpha))
+		} else {
+			state.shown = false
+			C.sendMsg_id(state.window, selOrderOut, nil)
+		}
+	}
+
+	// ウィンドウ位置更新（表示中のみ）
+	if state.shown {
+		half := state.size / 2
+		C.sendMsg_point(state.window, selSetFrameOrigin,
+			C.double(x-half), C.double(y-half))
+	}
+
+	// 状態保存
+	state.prevX = x
+	state.prevY = y
+	state.prevScreenIdx = screenIdx
+	state.wasAtEdge = atEdge
+}
+
+// screenIndexForPoint はカーソル座標を含むスクリーンのindexを返す（-1=なし）
+func screenIndexForPoint(x, y float64) int {
+	count := int(C.getScreenCount())
+	for i := 0; i < count; i++ {
+		var sx, sy, sw, sh C.double
+		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
+		fx, fy, fw, fh := float64(sx), float64(sy), float64(sw), float64(sh)
+		if x >= fx && x < fx+fw && y >= fy && y < fy+fh {
+			return i
+		}
+	}
+	return -1
+}
+
+// isAtScreenEdge はカーソルがいずれかのスクリーンの端にいるか判定する
+func isAtScreenEdge(x, y float64) bool {
+	count := int(C.getScreenCount())
+	for i := 0; i < count; i++ {
+		var sx, sy, sw, sh C.double
+		C.getScreenFrame(C.int(i), &sx, &sy, &sw, &sh)
+		left := float64(sx)
+		right := left + float64(sw)
+		bottom := float64(sy)
+		top := bottom + float64(sh)
+
+		if x >= left-edgeThreshold && x <= right+edgeThreshold &&
+			y >= bottom-edgeThreshold && y <= top+edgeThreshold {
+			if x-left < edgeThreshold || right-x < edgeThreshold ||
+				y-bottom < edgeThreshold || top-y < edgeThreshold {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// cls はObjective-Cクラスを名前から取得する
+func cls(name string) unsafe.Pointer {
+	return unsafe.Pointer(C.objc_getClass(C.CString(name)))
+}
+
+// sel はセレクタを名前から取得する
+func sel(name string) C.SEL {
+	return C.sel_registerName(C.CString(name))
 }

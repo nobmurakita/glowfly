@@ -21,6 +21,8 @@ void* sendMsg_initWindow(void* self, SEL sel,
 // ヘルパー関数
 void  getMouseLocation(double* x, double* y);
 void* createCircleViewClass(double r, double g, double b, double a);
-void  startMouseTimer(void* window, double size, double interval);
+int   getScreenCount(void);
+void  getScreenFrame(int index, double* x, double* y, double* w, double* h);
+void  startTimer(double interval);
 
 #endif
