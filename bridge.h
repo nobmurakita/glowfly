@@ -4,6 +4,7 @@
 // アプリケーション
 void* initApp(void);
 void  runApp(void* app);
+void  stopApp(void);
 
 // オーバーレイウィンドウ
 void* createOverlayWindow(double size, double r, double g, double b, double a);

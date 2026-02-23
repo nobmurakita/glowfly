@@ -10,7 +10,9 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"runtime"
+	"syscall"
 	"unsafe"
 
 	flag "github.com/spf13/pflag"
@@ -54,6 +56,13 @@ func main() {
 		fade:          *fade,
 		prevScreenIdx: -1,
 	}
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sig
+		C.stopApp()
+	}()
 
 	C.startEventMonitor()
 	C.startTimer(C.double(interval))
