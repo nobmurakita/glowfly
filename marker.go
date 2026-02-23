@@ -9,7 +9,7 @@ import "unsafe"
 
 const (
 	edgeThreshold = 1.0 // 画面端の判定距離（ピクセル）
-	moveThreshold = 0.5 // 移動検知の閾値（ピクセル）
+	moveThreshold = 5.0 // 移動検知の閾値（ピクセル）
 )
 
 type marker struct {
@@ -50,12 +50,13 @@ func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
 	dy := y - m.prevY
 	moved := dx*dx+dy*dy > moveThreshold*moveThreshold
 	trigger := false
+	active := moved || C.consumeMouseEvent() != 0
 
-	// 長時間アイドル後の移動
-	if moved && m.idleTime >= m.idle {
+	// 長時間アイドル後の操作
+	if active && m.idleTime >= m.idle {
 		trigger = true
 	}
-	if moved {
+	if active {
 		m.idleTime = 0
 	} else {
 		m.idleTime += m.interval
@@ -73,8 +74,10 @@ func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
 		trigger = true
 	}
 
-	m.prevX = x
-	m.prevY = y
+	if moved {
+		m.prevX = x
+		m.prevY = y
+	}
 	m.prevScreenIdx = screenIdx
 	m.wasAtEdge = atEdge
 

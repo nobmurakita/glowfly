@@ -93,6 +93,32 @@ void getScreenFrame(int index, double* x, double* y, double* w, double* h) {
     *h = frame.size.height;
 }
 
+// --- イベントモニター ---
+
+static BOOL hadMouseEvent = NO;
+
+void startEventMonitor(void) {
+    NSEventMask mask = NSEventMaskScrollWheel |
+                       NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
+                       NSEventMaskRightMouseDown | NSEventMaskRightMouseUp |
+                       NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp |
+                       NSEventMaskPressure |
+                       NSEventMaskMagnify | NSEventMaskSwipe |
+                       NSEventMaskRotate | NSEventMaskGesture;
+    [NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *event) {
+        (void)event;
+        hadMouseEvent = YES;
+    }];
+}
+
+int consumeMouseEvent(void) {
+    if (hadMouseEvent) {
+        hadMouseEvent = NO;
+        return 1;
+    }
+    return 0;
+}
+
 // --- タイマー ---
 
 extern void onTimerTick(void);

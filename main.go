@@ -55,6 +55,7 @@ func main() {
 		prevScreenIdx: -1,
 	}
 
+	C.startEventMonitor()
 	C.startTimer(C.double(interval))
 	C.runApp(app)
 }

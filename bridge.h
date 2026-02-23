@@ -17,6 +17,10 @@ void  getMouseLocation(double* x, double* y);
 int   getScreenCount(void);
 void  getScreenFrame(int index, double* x, double* y, double* w, double* h);
 
+// イベントモニター
+void  startEventMonitor(void);
+int   consumeMouseEvent(void);
+
 // タイマー
 void  startTimer(double interval);
 
