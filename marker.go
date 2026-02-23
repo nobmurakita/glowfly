@@ -24,7 +24,6 @@ type marker struct {
 	prevX, prevY  float64
 	idleTime      float64
 	prevScreenIdx int
-	wasAtEdge     bool
 	// 表示制御
 	shown           bool
 	displayTimeLeft float64
@@ -46,11 +45,16 @@ func (m *marker) tick() {
 
 // detectTrigger はトリガー条件を判定し、追跡状態を更新する
 func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
+	trigger := false
+
 	dx := x - m.prevX
 	dy := y - m.prevY
 	moved := dx*dx+dy*dy > moveThreshold*moveThreshold
-	trigger := false
 	active := moved || C.consumeMouseEvent() != 0
+	if moved {
+		m.prevX = x
+		m.prevY = y
+	}
 
 	// 長時間アイドル後の操作
 	if active && m.idleTime >= m.idle {
@@ -67,19 +71,13 @@ func (m *marker) detectTrigger(x, y float64, screens []screenRect) bool {
 	if screenIdx != m.prevScreenIdx && m.prevScreenIdx != -1 {
 		trigger = true
 	}
+	m.prevScreenIdx = screenIdx
 
-	// 画面端接触
+	// 画面端に沿った移動
 	atEdge := isAtScreenEdge(screens, x, y)
-	if atEdge && !m.wasAtEdge {
+	if atEdge && moved {
 		trigger = true
 	}
-
-	if moved {
-		m.prevX = x
-		m.prevY = y
-	}
-	m.prevScreenIdx = screenIdx
-	m.wasAtEdge = atEdge
 
 	return trigger
 }
