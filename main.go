@@ -29,7 +29,7 @@ func init() {
 func main() {
 	color := flag.StringP("color", "c", "#FF000080", "marker color in #RRGGBBAA format")
 	size := flag.Float64P("size", "s", 80.0, "marker size in pixels")
-	idle := flag.Float64P("idle", "i", 60.0, "idle threshold in seconds")
+	idle := flag.Float64P("idle", "i", 600.0, "idle threshold in seconds")
 	delay := flag.Float64P("delay", "d", 1.0, "display duration in seconds")
 	fade := flag.Float64P("fade", "f", 2.0, "fade-out duration in seconds")
 	flag.Parse()
