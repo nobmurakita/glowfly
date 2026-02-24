@@ -1,4 +1,4 @@
-module github.com/nobmurakita/hotaru
+module github.com/nobmurakita/glowfly
 
 go 1.25.6
 

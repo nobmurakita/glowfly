@@ -1,4 +1,4 @@
-# Hotaru
+# Glowfly
 
 macOS用のマウスカーソルハイライトアプリ。カーソルを見失ったとき、半透明の円で位置を知らせる。
 
@@ -18,14 +18,14 @@ macOS用のマウスカーソルハイライトアプリ。カーソルを見失
 ## インストール
 
 ```bash
-go install github.com/nobmurakita/hotaru@latest
+go install github.com/nobmurakita/glowfly@latest
 ```
 
 ## ビルド・実行
 
 ```bash
-go build -o hotaru
-./hotaru
+go build -o glowfly
+./glowfly
 ```
 
 ## オプション
@@ -41,7 +41,7 @@ go build -o hotaru
 例:
 
 ```bash
-./hotaru --color #00FF00CC --size 100 --idle 30
+./glowfly --color #00FF00CC --size 100 --idle 30
 ```
 
 ## 終了
